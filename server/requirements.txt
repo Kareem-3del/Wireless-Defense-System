@@ -1,0 +1,8 @@
+# Drone Defense System - Python Dependencies
+# Author: Kareem-3del
+
+aiohttp>=3.9.0
+aiohttp-cors>=0.7.0
+
+# Firebase (optional - for remote control)
+firebase-admin>=6.0.0

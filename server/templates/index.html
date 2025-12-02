@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Drone Defense System | Military Grade Detection</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/css/style.css">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛡️</text></svg>">
+</head>
+<body>
+    <!-- Alert Banner -->
+    <div id="alertBanner" class="alert-banner">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 2L1 21h22L12 2zm0 3.99L19.53 19H4.47L12 5.99zM11 10v4h2v-4h-2zm0 6v2h2v-2h-2z"/>
+        </svg>
+        <span>THREAT DETECTED</span>
+    </div>
+
+    <!-- Header -->
+    <header class="header">
+        <div class="logo">
+            <div class="logo-icon">
+                <svg viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/>
+                </svg>
+            </div>
+            <div class="logo-text">
+                <h1>Drone Defense</h1>
+                <span>Military Grade Detection System</span>
+            </div>
+        </div>
+
+        <div class="header-status">
+            <div class="status-item">
+                <div class="status-indicator"></div>
+                <span id="statusArm">ARMED</span>
+            </div>
+            <div class="status-item">
+                <div class="status-indicator"></div>
+                <span>ESP8266</span>
+                <div class="signal-strength" id="espSignal">
+                    <div class="signal-bar"></div>
+                    <div class="signal-bar"></div>
+                    <div class="signal-bar"></div>
+                    <div class="signal-bar"></div>
+                </div>
+            </div>
+            <div class="status-item system-stats">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M9 3v2H7V3h2zm0 16v2H7v-2h2zm8-16v2h-2V3h2zm0 16v2h-2v-2h2zM5 7h2v2H5V7zm14 0h2v2h-2V7zM5 15h2v2H5v-2zm14 0h2v2h-2v-2zM3 9h2v6H3V9zm18 0h2v6h-2V9zM9 5h6v2H9V5zm0 12h6v2H9v-2z"/>
+                </svg>
+                <span class="stat-label">CPU:</span>
+                <span id="cpuUsage" class="stat-value">0%</span>
+                <span class="stat-label">MEM:</span>
+                <span id="memUsage" class="stat-value">0%</span>
+            </div>
+            <div class="status-item">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/>
+                </svg>
+                <span id="uptime">00:00:00</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="main-container">
+        <!-- Radar Section -->
+        <section class="radar-section">
+            <div class="section-header">
+                <h2 class="section-title">
+                    <svg viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8z"/>
+                        <path d="M12 6v6l4.25 2.52.77-1.28-3.52-2.09V6z"/>
+                    </svg>
+                    Radar Display
+                </h2>
+                <div class="status-item">
+                    <div class="status-indicator"></div>
+                    <span>Live Scanning</span>
+                </div>
+            </div>
+
+            <div class="radar-container">
+                <canvas id="radarCanvas"></canvas>
+                <!-- Big Select Mode Overlay -->
+                <div id="bigSelectOverlay" class="big-select-overlay" style="display: none;">
+                    <div class="big-select-instructions">
+                        <svg width="32" height="32" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M13 1.07V9h7c0-4.08-3.05-7.44-7-7.93zM4 15c0 4.42 3.58 8 8 8s8-3.58 8-8v-4H4v4zm7-13.93C7.05 1.56 4 4.92 4 9h7V1.07z"/>
+                        </svg>
+                        <h3>DRAG TO SELECT SCAN AREA</h3>
+                        <p>Click and drag on radar to define scan range</p>
+                        <button class="btn btn-secondary" id="btnCancelBigSelect">Cancel (ESC)</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Big Select Toggle Button -->
+            <div class="big-select-toggle">
+                <button id="btnBigSelect" class="btn btn-big-select">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M3 5h2V3c-1.1 0-2 .9-2 2zm0 8h2v-2H3v2zm4 8h2v-2H7v2zM3 9h2V7H3v2zm10-6h-2v2h2V3zm6 0v2h2c0-1.1-.9-2-2-2zM5 21v-2H3c0 1.1.9 2 2 2zm-2-4h2v-2H3v2zM9 3H7v2h2V3zm2 18h2v-2h-2v2zm8-8h2v-2h-2v2zm0 8c1.1 0 2-.9 2-2h-2v2zm0-12h2V7h-2v2zm0 8h2v-2h-2v2zm-4 4h2v-2h-2v2zm0-16h2V3h-2v2z"/>
+                    </svg>
+                    SELECT AREA
+                </button>
+            </div>
+
+            <div class="radar-info">
+                <div class="radar-stat">
+                    <div class="radar-stat-value" id="statAngle">90°</div>
+                    <div class="radar-stat-label">Current Angle</div>
+                </div>
+                <div class="radar-stat">
+                    <div class="radar-stat-value" id="statObjects">0</div>
+                    <div class="radar-stat-label">Objects Detected</div>
+                </div>
+                <div class="radar-stat">
+                    <div class="radar-stat-value" id="statNearest">---</div>
+                    <div class="radar-stat-label">Nearest Object</div>
+                </div>
+                <div class="radar-stat">
+                    <div class="radar-stat-value" id="statNetworks">0</div>
+                    <div class="radar-stat-label">WiFi Networks</div>
+                </div>
+            </div>
+
+            <!-- Radar Range Selection -->
+            <div class="radar-range-control">
+                <div class="range-header">
+                    <h4>
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 14l-5-5 1.41-1.41L12 14.17l7.59-7.59L21 8l-9 9z"/>
+                        </svg>
+                        Scan Range
+                    </h4>
+                    <div class="range-mode-toggle">
+                        <button class="range-mode-btn active" data-mode="full">Full (0-180)</button>
+                        <button class="range-mode-btn" data-mode="custom">Custom</button>
+                        <button class="range-mode-btn" data-mode="select">Mouse Select</button>
+                    </div>
+                </div>
+                <div class="range-controls">
+                    <div class="range-inputs">
+                        <div class="range-input-group">
+                            <label>Start:</label>
+                            <input type="number" id="rangeStart" value="0" min="0" max="179" class="range-input">
+                            <span class="degree-symbol">°</span>
+                        </div>
+                        <div class="range-visual">
+                            <div class="range-bar">
+                                <div class="range-fill" id="rangeFill"></div>
+                                <div class="range-handle start" id="rangeHandleStart"></div>
+                                <div class="range-handle end" id="rangeHandleEnd"></div>
+                            </div>
+                            <div class="range-labels">
+                                <span>0°</span>
+                                <span>45°</span>
+                                <span>90°</span>
+                                <span>135°</span>
+                                <span>180°</span>
+                            </div>
+                        </div>
+                        <div class="range-input-group">
+                            <label>End:</label>
+                            <input type="number" id="rangeEnd" value="180" min="1" max="180" class="range-input">
+                            <span class="degree-symbol">°</span>
+                        </div>
+                    </div>
+                    <div class="range-presets">
+                        <button class="preset-btn" data-start="0" data-end="180">Full</button>
+                        <button class="preset-btn" data-start="0" data-end="90">Left</button>
+                        <button class="preset-btn" data-start="90" data-end="180">Right</button>
+                        <button class="preset-btn" data-start="60" data-end="120">Center</button>
+                        <button class="preset-btn" data-start="30" data-end="60">Narrow</button>
+                    </div>
+                    <div class="range-info">
+                        <span id="rangeSpan">Range: 180°</span>
+                        <button id="btnApplyRange" class="btn btn-primary btn-sm">Apply Range</button>
+                    </div>
+                </div>
+                <div class="mouse-select-hint" id="mouseSelectHint" style="display: none;">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M13 1.07V9h7c0-4.08-3.05-7.44-7-7.93zM4 15c0 4.42 3.58 8 8 8s8-3.58 8-8v-4H4v4zm7-13.93C7.05 1.56 4 4.92 4 9h7V1.07z"/>
+                    </svg>
+                    Click and drag on radar to select scan range
+                </div>
+            </div>
+
+            <!-- Manual Servo Control -->
+            <div class="servo-control">
+                <div class="servo-control-header">
+                    <h3>Manual Servo Control</h3>
+                    <label class="toggle-switch">
+                        <input type="checkbox" id="manualModeToggle">
+                        <span class="toggle-slider"></span>
+                        <span class="toggle-label">Manual Mode</span>
+                    </label>
+                </div>
+                <div class="servo-control-body" id="servoControlBody">
+                    <div class="angle-display">
+                        <span id="manualAngleValue">90</span>°
+                    </div>
+                    <input type="range" id="servoSlider" min="0" max="180" value="90" class="servo-slider" disabled>
+                    <div class="servo-buttons">
+                        <button class="btn btn-secondary servo-btn" id="btnServo0" disabled>0°</button>
+                        <button class="btn btn-secondary servo-btn" id="btnServo45" disabled>45°</button>
+                        <button class="btn btn-secondary servo-btn" id="btnServo90" disabled>90°</button>
+                        <button class="btn btn-secondary servo-btn" id="btnServo135" disabled>135°</button>
+                        <button class="btn btn-secondary servo-btn" id="btnServo180" disabled>180°</button>
+                    </div>
+                    <div class="servo-fine-control">
+                        <button class="btn btn-secondary" id="btnServoLeft" disabled>
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                                <path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/>
+                            </svg>
+                            -5°
+                        </button>
+                        <button class="btn btn-primary" id="btnServoScan" disabled>
+                            Single Scan
+                        </button>
+                        <button class="btn btn-secondary" id="btnServoRight" disabled>
+                            +5°
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                                <path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Sidebar -->
+        <aside class="sidebar">
+            <!-- System Controls -->
+            <div class="panel">
+                <div class="panel-header">
+                    <h3 class="panel-title">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/>
+                        </svg>
+                        System Controls
+                    </h3>
+                </div>
+                <div class="panel-content">
+                    <div id="deauthStatus" style="display: none;"></div>
+                    <div class="control-grid">
+                        <button id="btnArm" class="btn btn-danger btn-full">DISARM</button>
+                        <button id="btnScan" class="btn btn-secondary">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                                <path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8l3 3 3-3c-1.65-1.66-4.34-1.66-6 0zm-4-4l2 2c2.76-2.76 7.24-2.76 10 0l2-2C15.14 9.14 8.87 9.14 5 13z"/>
+                            </svg>
+                            Scan WiFi
+                        </button>
+                        <button id="btnClearLog" class="btn btn-secondary">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                                <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/>
+                            </svg>
+                            Clear Logs
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Detected Objects -->
+            <div class="panel">
+                <div class="panel-header">
+                    <h3 class="panel-title">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm6 9.09c0 4-2.55 7.7-6 8.83-3.45-1.13-6-4.82-6-8.83v-4.7l6-2.25 6 2.25v4.7z"/>
+                        </svg>
+                        Detected Objects
+                    </h3>
+                    <span id="objectCount" style="color: var(--accent-yellow);">0</span>
+                </div>
+                <div class="panel-content">
+                    <div id="objectList" class="object-list">
+                        <div class="loading">No objects detected</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Attack Controls -->
+            <div class="panel">
+                <div class="panel-header">
+                    <h3 class="panel-title">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>
+                        </svg>
+                        Attack Suite
+                    </h3>
+                    <span id="attackStatus" class="attack-status-badge">IDLE</span>
+                </div>
+                <div class="panel-content">
+                    <div id="attackModeStatus" class="attack-mode-display" style="display: none;">
+                        <div class="attack-active-indicator">
+                            <span class="pulse-dot"></span>
+                            <span id="activeAttackName">-</span>
+                        </div>
+                        <button id="btnStopAttack" class="btn btn-danger btn-full" style="margin-top: 0.5rem;">
+                            STOP ALL ATTACKS
+                        </button>
+                    </div>
+                    <div class="attack-grid">
+                        <button id="btnBeaconFlood" class="btn btn-attack" data-attack="beacon">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                                <path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8l3 3 3-3c-1.65-1.66-4.34-1.66-6 0zm-4-4l2 2c2.76-2.76 7.24-2.76 10 0l2-2C15.14 9.14 8.87 9.14 5 13z"/>
+                            </svg>
+                            Beacon Flood
+                        </button>
+                        <button id="btnProbeFlood" class="btn btn-attack" data-attack="probe">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                                <path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/>
+                            </svg>
+                            Probe Flood
+                        </button>
+                        <button id="btnDeauthAll" class="btn btn-attack btn-attack-danger" data-attack="deauth_all">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                                <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zM4 12c0-4.42 3.58-8 8-8 1.85 0 3.55.63 4.9 1.69L5.69 16.9C4.63 15.55 4 13.85 4 12zm8 8c-1.85 0-3.55-.63-4.9-1.69L18.31 7.1C19.37 8.45 20 10.15 20 12c0 4.42-3.58 8-8 8z"/>
+                            </svg>
+                            Deauth ALL
+                        </button>
+                        <button id="btnCloneAP" class="btn btn-attack" data-attack="clone">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                                <path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/>
+                            </svg>
+                            Clone AP
+                        </button>
+                    </div>
+                    <div class="attack-options" style="margin-top: 0.75rem;">
+                        <div class="attack-option">
+                            <label for="attackChannel">Channel:</label>
+                            <select id="attackChannel" class="attack-select">
+                                <option value="0">All (1-14)</option>
+                                <option value="1">1</option>
+                                <option value="6" selected>6</option>
+                                <option value="11">11</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- WiFi Networks -->
+            <div class="panel">
+                <div class="panel-header">
+                    <h3 class="panel-title">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8l3 3 3-3c-1.65-1.66-4.34-1.66-6 0zm-4-4l2 2c2.76-2.76 7.24-2.76 10 0l2-2C15.14 9.14 8.87 9.14 5 13z"/>
+                        </svg>
+                        WiFi Networks
+                    </h3>
+                    <span style="color: var(--text-secondary); font-size: 0.7rem;">Click to deauth</span>
+                </div>
+                <div class="panel-content">
+                    <div id="networkList" class="network-list">
+                        <div class="loading">Click "Scan WiFi" to detect networks</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Activity Log -->
+            <div class="panel">
+                <div class="panel-header">
+                    <h3 class="panel-title">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/>
+                        </svg>
+                        Activity Log
+                    </h3>
+                </div>
+                <div class="panel-content">
+                    <div id="logList" class="log-list"></div>
+                </div>
+            </div>
+        </aside>
+    </main>
+
+    <!-- Keyboard Shortcuts Hint -->
+    <div class="shortcuts-hint">
+        <strong>Shortcuts:</strong>
+        <kbd>Click</kbd> Point |
+        <kbd>Double-Click</kbd> Scan |
+        <kbd>Right-Click</kbd> Menu |
+        <kbd>Drag</kbd> Sweep |
+        <kbd>Ctrl+M</kbd> Manual |
+        <kbd>Arrows</kbd> Adjust
+    </div>
+
+    <!-- Footer Info -->
+    <footer style="text-align: center; padding: 1rem; color: var(--text-muted); font-size: 0.75rem;">
+        <p>Drone Defense System v1.0 | Author: Kareem-3del | Engineering College Project</p>
+        <p>For authorized educational use only in controlled laboratory environments</p>
+    </footer>
+
+    <script src="/static/js/app.js"></script>
+    <script>
+        // Uptime counter
+        let startTime = Date.now();
+        setInterval(() => {
+            const elapsed = Math.floor((Date.now() - startTime) / 1000);
+            const hours = String(Math.floor(elapsed / 3600)).padStart(2, '0');
+            const minutes = String(Math.floor((elapsed % 3600) / 60)).padStart(2, '0');
+            const seconds = String(elapsed % 60).padStart(2, '0');
+            document.getElementById('uptime').textContent = `${hours}:${minutes}:${seconds}`;
+        }, 1000);
+    </script>
+</body>
+</html>
