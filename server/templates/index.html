@@ -174,8 +174,8 @@
                         <button class="preset-btn" data-start="0" data-end="180">Full</button>
                         <button class="preset-btn" data-start="0" data-end="90">Left</button>
                         <button class="preset-btn" data-start="90" data-end="180">Right</button>
-                        <button class="preset-btn" data-start="60" data-end="120">Center</button>
-                        <button class="preset-btn" data-start="30" data-end="60">Narrow</button>
+                        <button class="preset-btn" data-start="45" data-end="135">Center</button>
+                        <button class="preset-btn" data-start="60" data-end="120">Narrow</button>
                     </div>
                     <div class="range-info">
                         <span id="rangeSpan">Range: 180°</span>
@@ -187,6 +187,22 @@
                         <path d="M13 1.07V9h7c0-4.08-3.05-7.44-7-7.93zM4 15c0 4.42 3.58 8 8 8s8-3.58 8-8v-4H4v4zm7-13.93C7.05 1.56 4 4.92 4 9h7V1.07z"/>
                     </svg>
                     Click and drag on radar to select scan range
+                </div>
+            </div>
+
+            <!-- Radar Speed Control -->
+            <div class="speed-control">
+                <div class="speed-control-header">
+                    <h3>Radar Speed</h3>
+                    <span id="speedValue">50ms</span>
+                </div>
+                <div class="speed-control-body">
+                    <input type="range" id="speedSlider" min="10" max="200" value="50" class="speed-slider">
+                    <div class="speed-labels">
+                        <span>Fast (10ms)</span>
+                        <span>Slow (200ms)</span>
+                    </div>
+                    <button id="btnApplySpeed" class="btn btn-primary btn-sm">Apply Speed</button>
                 </div>
             </div>
 
@@ -217,13 +233,13 @@
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                                 <path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/>
                             </svg>
-                            -5°
+                            -20°
                         </button>
                         <button class="btn btn-primary" id="btnServoScan" disabled>
                             Single Scan
                         </button>
                         <button class="btn btn-secondary" id="btnServoRight" disabled>
-                            +5°
+                            +20°
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                                 <path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/>
                             </svg>
@@ -340,6 +356,24 @@
                                 <option value="11">11</option>
                             </select>
                         </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Enemy Targets Panel -->
+            <div class="panel enemy-panel">
+                <div class="panel-header">
+                    <h3 class="panel-title">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>
+                        </svg>
+                        Enemy Targets
+                    </h3>
+                    <button id="btnClearEnemies" class="btn btn-sm btn-danger" style="padding: 0.25rem 0.5rem; font-size: 0.7rem;">Clear All</button>
+                </div>
+                <div class="panel-content">
+                    <div id="enemyList" class="enemy-list">
+                        <div class="no-enemies">No enemies marked. Click on detected objects to mark them.</div>
                     </div>
                 </div>
             </div>

@@ -43,11 +43,15 @@ const int SERVER_PORT = 5000;
 
 // Radar settings
 #define RADAR_STEP          2
-#define RADAR_DELAY         30
-#define MAX_DISTANCE        400     // cm
-#define DETECTION_THRESHOLD 100     // cm - objects closer than this trigger alert
+#define MAX_DISTANCE        100     // cm (1 meter ultrasonic range)
+#define DETECTION_THRESHOLD 80      // cm - objects closer than this trigger alert
+#define CRITICAL_DISTANCE   30      // cm - very close object, loud alarm
+#define WARNING_DISTANCE    50      // cm - warning beep
 
-// Configurable radar range
+// Configurable radar delay (can be changed from web)
+int radarDelay = 50;  // Default 50ms (adjustable 10-500ms)
+
+// Configurable radar range (180° servo)
 int radarMinAngle = 0;
 int radarMaxAngle = 180;
 
@@ -91,10 +95,10 @@ struct DetectedObject {
 };
 
 // Radar state
-int currentAngle = 90;
-int sweepDirection = 1;
+int currentAngle = 0;  // Start at min angle, not center
+int sweepDirection = 1;  // Start going up
 bool radarEnabled = true;
-RadarData radarBuffer[180];
+RadarData radarBuffer[181];  // 0-180 degrees
 int radarBufferIndex = 0;
 
 // Detection state
@@ -122,28 +126,28 @@ int targetChannel = 1;
 String cloneSSID = "";
 int beaconChannel = 1;
 
-// Beacon flood fake SSIDs - realistic drone network names
+// Beacon flood fake SSIDs
 String beaconSSIDs[BEACON_SSID_COUNT] = {
-    "Phantom-RC-123456",     // DJI naming pattern
-    "MAVIC-123ABC",          // DJI Mavic pattern
-    "DJI_CONTROLLER",        // DJI controller
-    "Spark-RC-ABCDEF",       // DJI Spark
-    "TELLO-ABC123",          // DJI Tello
-    "PARROT_ANAFI_123",      // Parrot
-    "Bebop2-456789",         // Parrot Bebop
-    "AUTEL-EVO-2PRO",        // Autel
-    "Skydio-X2-001",         // Skydio
-    "FPV_GOGGLES_DJI",       // DJI FPV system
-    "DJI_MINI_3_PRO",        // DJI Mini
-    "RC-MAVIC_AIR2S",        // Mavic Air
-    "INSPIRE_2_CONTROL",     // DJI Inspire
-    "DJI_FPV_COMBO",         // DJI FPV
-    "DRONE_CTRL_5G",         // Generic 5G drone
-    "PHANTOM4_RTK",          // Enterprise drone
-    "MATRICE_300_RTK",       // Industrial
-    "DJI_AIR_2S_RC",         // Air 2S
-    "AVATA_FPV_DRONE",       // DJI Avata
-    "DJI_RC_N1_LINK"         // Remote controller
+    "DJI_Phantom_Pro",
+    "MAVIC_AIR_2S",
+    "FPV_Racing_Drone",
+    "Parrot_ANAFI",
+    "Autel_EVO_II",
+    "Skydio_2",
+    "Holy_Stone_HS720",
+    "DJI_Mini_3_Pro",
+    "FIMI_X8SE",
+    "Hubsan_Zino",
+    "FREE_WIFI_DRONE",
+    "DroneNet_5G",
+    "UAV_Control_Link",
+    "RC_Drone_Access",
+    "FlyHigh_Network",
+    "AerialView_WiFi",
+    "QuadCopter_Net",
+    "DroneZone_Free",
+    "SkyPilot_Connect",
+    "WingSpan_WiFi"
 };
 
 // System state
@@ -260,9 +264,11 @@ void setup() {
     digitalWrite(BUZZER_PIN, LOW);
     digitalWrite(LED_ALERT_PIN, LOW);
 
-    // Initialize servo
+    // Initialize servo at start position
     radarServo.attach(SERVO_PIN);
-    radarServo.write(90);
+    radarServo.write(radarMinAngle);
+    currentAngle = radarMinAngle;
+    sweepDirection = 1;
     delay(500);
 
     // Perform startup sweep
@@ -275,7 +281,7 @@ void setup() {
     setupWebServer();
 
     // Initialize radar buffer
-    for (int i = 0; i < 180; i++) {
+    for (int i = 0; i <= 180; i++) {
         radarBuffer[i].angle = i;
         radarBuffer[i].distance = MAX_DISTANCE;
         radarBuffer[i].timestamp = 0;
@@ -287,56 +293,60 @@ void setup() {
 }
 
 // ============================================================================
-// MAIN LOOP
+// MAIN LOOP - OPTIMIZED FOR CONTINUOUS RADAR
 // ============================================================================
 void loop() {
+    // Handle web server first (highest priority for responsiveness)
     server.handleClient();
+    yield();
 
-    // Read PIR sensor
-    checkPIR();
-
-    // Radar sweep
+    // RADAR SWEEP - ALWAYS RUN WHEN ENABLED (highest priority after web)
     if (radarEnabled) {
         performRadarSweep();
     }
 
-    // Process detections
-    processDetections();
+    // Read PIR sensor (non-blocking)
+    checkPIR();
 
-    // Handle attacks based on mode
-    switch (attackMode) {
-        case ATTACK_DEAUTH:
-            if (targetBSSID.length() > 0) performDeauth();
-            break;
-        case ATTACK_BEACON:
-            performBeaconFlood();
-            break;
-        case ATTACK_PROBE:
-            performProbeFlood();
-            break;
-        case ATTACK_DEAUTH_ALL:
-            performDeauthAll();
-            break;
-        case ATTACK_CLONE:
-            // Clone AP runs via softAP, no continuous action needed
-            break;
+    // Process detections periodically (not every loop)
+    static unsigned long lastDetectionProcess = 0;
+    if (millis() - lastDetectionProcess > 200) {
+        processDetections();
+        lastDetectionProcess = millis();
     }
 
-    // Update LCD periodically
-    if (millis() - lastLcdUpdate > 500) {
-        updateLCD();
-        lastLcdUpdate = millis();
+    // Handle attacks based on mode - with rate limiting
+    static unsigned long lastAttack = 0;
+    if (attackMode != ATTACK_NONE && millis() - lastAttack > 10) {
+        lastAttack = millis();
+        switch (attackMode) {
+            case ATTACK_DEAUTH:
+                if (targetBSSID.length() > 0) performDeauth();
+                break;
+            case ATTACK_BEACON:
+                performBeaconFlood();
+                break;
+            case ATTACK_PROBE:
+                performProbeFlood();
+                break;
+            case ATTACK_DEAUTH_ALL:
+                performDeauthAll();
+                break;
+            case ATTACK_CLONE:
+                // Clone AP runs via softAP, no continuous action needed
+                break;
+        }
+        yield();
     }
 
-    // Send data to server
-    if (millis() - lastServerUpdate > 100) {
-        sendDataToServer();
-        lastServerUpdate = millis();
+    // Handle alerts periodically
+    static unsigned long lastAlertCheck = 0;
+    if (millis() - lastAlertCheck > 100) {
+        handleAlerts();
+        lastAlertCheck = millis();
     }
 
-    // Handle alerts
-    handleAlerts();
-
+    // Yield to prevent watchdog reset
     yield();
 }
 
@@ -475,6 +485,9 @@ void handleDeauthStart() {
 
         Serial.println("Deauth started on: " + targetBSSID + " CH:" + String(targetChannel));
 
+        // Play attack alert sound
+        playAttackAlert();
+
         server.sendHeader("Access-Control-Allow-Origin", "*");
         server.send(200, "application/json", "{\"status\":\"started\",\"target\":\"" + targetBSSID + "\",\"attack\":\"deauth\"}");
     } else {
@@ -506,6 +519,9 @@ void handleBeaconFlood() {
 
     Serial.println("Beacon Flood started on channel " + String(beaconChannel));
 
+    // Play attack alert sound
+    playAttackAlert();
+
     server.sendHeader("Access-Control-Allow-Origin", "*");
     server.send(200, "application/json", "{\"status\":\"started\",\"attack\":\"beacon\",\"channel\":" + String(beaconChannel) + ",\"ssids\":" + String(BEACON_SSID_COUNT) + "}");
 }
@@ -520,6 +536,9 @@ void handleProbeFlood() {
 
     Serial.println("Probe Flood started" + (channel > 0 ? " on channel " + String(channel) : " on all channels"));
 
+    // Play attack alert sound
+    playAttackAlert();
+
     server.sendHeader("Access-Control-Allow-Origin", "*");
     server.send(200, "application/json", "{\"status\":\"started\",\"attack\":\"probe\",\"channel\":" + String(channel) + "}");
 }
@@ -528,6 +547,9 @@ void handleDeauthAll() {
     attackMode = ATTACK_DEAUTH_ALL;
 
     Serial.println("Deauth ALL networks started");
+
+    // Play attack alert sound
+    playAttackAlert();
 
     server.sendHeader("Access-Control-Allow-Origin", "*");
     server.send(200, "application/json", "{\"status\":\"started\",\"attack\":\"deauth_all\",\"targets\":" + String(networkCount) + "}");
@@ -633,6 +655,7 @@ void handleServoControl() {
     if (server.hasArg("angle")) {
         int angle = server.arg("angle").toInt();
         angle = constrain(angle, 0, 180);
+        Serial.println("Servo command: " + String(angle) + " degrees");
         radarServo.write(angle);
         currentAngle = angle;
         server.sendHeader("Access-Control-Allow-Origin", "*");
@@ -650,6 +673,10 @@ void handleConfig() {
     if (server.hasArg("rangeEnd")) {
         radarMaxAngle = constrain(server.arg("rangeEnd").toInt(), 1, 180);
     }
+    if (server.hasArg("speed")) {
+        radarDelay = constrain(server.arg("speed").toInt(), 10, 500);
+        Serial.println("Radar speed set to: " + String(radarDelay) + "ms");
+    }
 
     // Ensure valid range
     if (radarMinAngle >= radarMaxAngle) {
@@ -657,10 +684,10 @@ void handleConfig() {
         radarMaxAngle = 180;
     }
 
-    Serial.println("Config updated - Range: " + String(radarMinAngle) + "-" + String(radarMaxAngle));
+    Serial.println("Config updated - Range: " + String(radarMinAngle) + "-" + String(radarMaxAngle) + " Speed: " + String(radarDelay) + "ms");
 
     server.sendHeader("Access-Control-Allow-Origin", "*");
-    server.send(200, "application/json", "{\"status\":\"ok\",\"rangeStart\":" + String(radarMinAngle) + ",\"rangeEnd\":" + String(radarMaxAngle) + "}");
+    server.send(200, "application/json", "{\"status\":\"ok\",\"rangeStart\":" + String(radarMinAngle) + ",\"rangeEnd\":" + String(radarMaxAngle) + ",\"speed\":" + String(radarDelay) + "}");
 }
 
 void handleRadarMode() {
@@ -698,7 +725,7 @@ void handleSingleScan() {
 }
 
 // ============================================================================
-// ULTRASONIC SENSOR
+// ULTRASONIC SENSOR - 1 METER RANGE
 // ============================================================================
 int measureDistance() {
     // Clear trigger
@@ -710,17 +737,17 @@ int measureDistance() {
     delayMicroseconds(10);
     digitalWrite(TRIG_PIN, LOW);
 
-    // Measure echo
-    long duration = pulseIn(ECHO_PIN, HIGH, 30000);
+    // Measure echo - timeout 6ms for 1m range (sound travels ~3.4mm/µs)
+    long duration = pulseIn(ECHO_PIN, HIGH, 6000);
 
     if (duration == 0) {
         return MAX_DISTANCE;
     }
 
-    // Calculate distance in cm
-    int distance = duration * 0.034 / 2;
+    // Calculate distance: distance = (duration * 0.0343) / 2
+    int distance = duration / 58;  // Simplified: duration/58 = cm
 
-    return constrain(distance, 0, MAX_DISTANCE);
+    return constrain(distance, 2, MAX_DISTANCE);
 }
 
 // ============================================================================
@@ -747,35 +774,62 @@ void checkPIR() {
 }
 
 // ============================================================================
-// RADAR SWEEP
+// RADAR SWEEP - CONTINUOUS NON-BLOCKING
 // ============================================================================
 void performRadarSweep() {
-    // Move servo
-    currentAngle += sweepDirection * RADAR_STEP;
+    static unsigned long lastSweepTime = 0;
+    unsigned long currentTime = millis();
 
-    // Change direction at configured limits
-    if (currentAngle >= radarMaxAngle) {
-        currentAngle = radarMaxAngle;
+    // Handle millis() overflow
+    if (currentTime < lastSweepTime) {
+        lastSweepTime = currentTime;
+    }
+
+    // Only sweep every radarDelay ms
+    if (currentTime - lastSweepTime < (unsigned long)radarDelay) return;
+    lastSweepTime = currentTime;
+
+    // Calculate next angle
+    int nextAngle = currentAngle + (sweepDirection * RADAR_STEP);
+
+    // Change direction at configured limits - do this BEFORE setting angle
+    if (nextAngle > radarMaxAngle) {
+        nextAngle = radarMaxAngle;
         sweepDirection = -1;
-    } else if (currentAngle <= radarMinAngle) {
-        currentAngle = radarMinAngle;
+    } else if (nextAngle < radarMinAngle) {
+        nextAngle = radarMinAngle;
         sweepDirection = 1;
     }
 
+    // Update current angle
+    currentAngle = nextAngle;
+
+    // Constrain to valid range
+    currentAngle = constrain(currentAngle, radarMinAngle, radarMaxAngle);
+
+    // Move servo
     radarServo.write(currentAngle);
-    delay(RADAR_DELAY);
+
+    // Small delay for servo to start moving
+    delayMicroseconds(100);
 
     // Measure distance
     int distance = measureDistance();
 
-    // Store in buffer
-    radarBuffer[currentAngle].distance = distance;
-    radarBuffer[currentAngle].timestamp = millis();
+    // Store in buffer (bounds check)
+    if (currentAngle >= 0 && currentAngle <= 180) {
+        radarBuffer[currentAngle].distance = distance;
+        radarBuffer[currentAngle].timestamp = currentTime;
+    }
 
-    // Check for detection
+    // Check for detection and proximity alert
     if (distance < DETECTION_THRESHOLD && systemArmed) {
         registerDetection(currentAngle, distance);
+        checkProximityAlert(distance);
     }
+
+    // Yield to other tasks
+    yield();
 }
 
 // ============================================================================
@@ -1178,33 +1232,72 @@ void updateLCD() {
 }
 
 // ============================================================================
-// ALERT HANDLING
+// ALERT HANDLING - SPEAKER/BUZZER
 // ============================================================================
 void handleAlerts() {
     if (!systemArmed) {
         digitalWrite(LED_ALERT_PIN, LOW);
-        digitalWrite(BUZZER_PIN, LOW);
+        noTone(BUZZER_PIN);
         return;
     }
 
     switch (alertLevel) {
         case 0:
+            // All clear
             digitalWrite(LED_ALERT_PIN, LOW);
-            digitalWrite(BUZZER_PIN, LOW);
+            noTone(BUZZER_PIN);
             break;
         case 1:
-            // Slow blink
+            // Low alert - slow blink, single beep
             digitalWrite(LED_ALERT_PIN, (millis() / 1000) % 2);
+            if ((millis() / 2000) % 2 == 0 && (millis() % 2000) < 100) {
+                tone(BUZZER_PIN, 1000, 100);  // 1kHz short beep
+            }
             break;
         case 2:
-            // Fast blink
+            // Medium alert - fast blink, warning tone
             digitalWrite(LED_ALERT_PIN, (millis() / 250) % 2);
+            if ((millis() / 500) % 2 == 0) {
+                tone(BUZZER_PIN, 2000);  // 2kHz warning
+            } else {
+                noTone(BUZZER_PIN);
+            }
             break;
         case 3:
-            // Solid + buzzer
+            // CRITICAL - solid LED, loud siren
             digitalWrite(LED_ALERT_PIN, HIGH);
-            digitalWrite(BUZZER_PIN, (millis() / 100) % 2);
+            // Siren effect - alternating frequencies
+            if ((millis() / 150) % 2 == 0) {
+                tone(BUZZER_PIN, 3000);  // High tone
+            } else {
+                tone(BUZZER_PIN, 2000);  // Low tone
+            }
             break;
+    }
+}
+
+// Attack alert sound
+void playAttackAlert() {
+    // Triple beep for attack start
+    for (int i = 0; i < 3; i++) {
+        tone(BUZZER_PIN, 2500, 100);
+        delay(150);
+    }
+}
+
+// Proximity alert based on distance
+void checkProximityAlert(int distance) {
+    if (!systemArmed) return;
+
+    if (distance <= CRITICAL_DISTANCE && distance > 0) {
+        // CRITICAL - very close object!
+        alertLevel = 3;
+    } else if (distance <= WARNING_DISTANCE) {
+        // WARNING
+        alertLevel = max(alertLevel, 2);
+    } else if (distance <= DETECTION_THRESHOLD) {
+        // Detection
+        alertLevel = max(alertLevel, 1);
     }
 }
 
@@ -1214,19 +1307,47 @@ void handleAlerts() {
 void startupSweep() {
     Serial.println("Performing startup sweep...");
 
-    // Sweep from 0 to 180
-    for (int angle = 0; angle <= 180; angle += 5) {
+    // Play startup sound
+    playStartupSound();
+
+    // Sweep from min to max
+    for (int angle = radarMinAngle; angle <= radarMaxAngle; angle += 5) {
         radarServo.write(angle);
-        delay(20);
-        Serial.print("Angle: ");
-        Serial.println(angle);
+        delay(15);
+        yield();
     }
 
-    // Return to center
-    radarServo.write(90);
-    delay(200);
+    // Sweep back to start
+    for (int angle = radarMaxAngle; angle >= radarMinAngle; angle -= 5) {
+        radarServo.write(angle);
+        delay(15);
+        yield();
+    }
 
-    Serial.println("Startup sweep complete");
+    // Set to start position
+    currentAngle = radarMinAngle;
+    sweepDirection = 1;
+    radarServo.write(currentAngle);
+    delay(100);
+
+    // Ready beep
+    tone(BUZZER_PIN, 2000, 200);
+    delay(250);
+    tone(BUZZER_PIN, 2500, 200);
+
+    Serial.println("Startup sweep complete - radar ready");
+}
+
+// Startup sound - ascending tones
+void playStartupSound() {
+    tone(BUZZER_PIN, 500, 100);
+    delay(120);
+    tone(BUZZER_PIN, 750, 100);
+    delay(120);
+    tone(BUZZER_PIN, 1000, 100);
+    delay(120);
+    tone(BUZZER_PIN, 1500, 150);
+    delay(200);
 }
 
 // ============================================================================

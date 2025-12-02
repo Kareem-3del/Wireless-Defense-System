@@ -18,8 +18,8 @@ class DroneDefenseSystem {
             espIP: '192.168.4.1',
             serverIP: window.location.host,
             updateInterval: 100,
-            maxDistance: 400,
-            detectionThreshold: 100
+            maxDistance: 100,        // 1 meter ultrasonic range
+            detectionThreshold: 80
         };
 
         // State
@@ -28,21 +28,23 @@ class DroneDefenseSystem {
             radarEnabled: true,
             deauthActive: false,
             deauthTarget: null,
-            currentAngle: 90,
+            currentAngle: 0,
             sweepDirection: 1,
             objects: [],
             networks: [],
             logs: [],
-            radarData: new Array(180).fill(this.config.maxDistance),
+            radarData: new Array(181).fill(this.config.maxDistance),
+            radarHistory: new Array(181).fill(null).map(() => []),  // History for smoothing
             manualMode: false,
-            manualAngle: 90,
+            manualAngle: 0,
             // Attack state
             attackMode: 'none',
             attackActive: false,
             attackTarget: null,
-            // Radar range
+            // Radar range (180° servo)
             rangeStart: 0,
             rangeEnd: 180,
+            maxAngle: 180,
             rangeSelectMode: 'full',
             isSelectingRange: false,
             rangeSelectionStart: null,
@@ -53,7 +55,10 @@ class DroneDefenseSystem {
             // Big select mode
             bigSelectMode: false,
             bigSelectDragging: false,
-            bigSelectStartAngle: null
+            bigSelectStartAngle: null,
+            // Enemy tracking
+            markedEnemies: JSON.parse(localStorage.getItem('markedEnemies') || '[]'),
+            trackedObjects: []
         };
 
         // Mouse interaction state
@@ -97,18 +102,72 @@ class DroneDefenseSystem {
         this.setupTooltip();
         this.setupSounds();
         this.setupServoControl();
+        this.setupSpeedControl();
         this.setupAttackControls();
         this.setupRangeControls();
         this.setupBigSelectMode();
+        this.setupEnemyPanel();
         this.startAnimation();
         this.startDataPolling();
+        this.updateEnemyList();
         this.addLog('info', 'System initialized');
         this.addLog('info', 'Click on radar to point servo');
-        this.addLog('info', 'Drag on radar to select scan range');
+        this.addLog('info', 'Click on objects to mark as enemy');
     }
 
     // ========================================================================
-    // CANVAS SETUP
+    // ENEMY PANEL SETUP
+    // ========================================================================
+    setupEnemyPanel() {
+        document.getElementById('btnClearEnemies')?.addEventListener('click', () => {
+            this.clearAllEnemies();
+            this.updateEnemyList();
+        });
+    }
+
+    updateEnemyList() {
+        const container = document.getElementById('enemyList');
+        if (!container) return;
+
+        if (this.state.markedEnemies.length === 0) {
+            container.innerHTML = '<div class="no-enemies">No enemies marked. Click on detected objects to mark them.</div>';
+            return;
+        }
+
+        container.innerHTML = this.state.markedEnemies.map((enemy, idx) => {
+            const timeAgo = this.formatTimeAgo(enemy.time);
+            return `
+                <div class="enemy-item">
+                    <div class="enemy-item-info">
+                        <span class="enemy-item-coords">${enemy.angle}° @ ${enemy.distance}cm</span>
+                        <span class="enemy-item-time">Marked ${timeAgo}</span>
+                    </div>
+                    <div class="enemy-item-actions">
+                        <button class="btn btn-sm btn-primary" onclick="droneDefense.pointToAngle(${enemy.angle})">Point</button>
+                        <button class="btn btn-sm btn-danger" onclick="droneDefense.removeEnemy(${idx})">X</button>
+                    </div>
+                </div>
+            `;
+        }).join('');
+    }
+
+    removeEnemy(index) {
+        this.state.markedEnemies.splice(index, 1);
+        localStorage.setItem('markedEnemies', JSON.stringify(this.state.markedEnemies));
+        this.updateEnemyList();
+        this.addLog('info', 'Enemy removed');
+    }
+
+    formatTimeAgo(timestamp) {
+        const seconds = Math.floor((Date.now() - timestamp) / 1000);
+        if (seconds < 60) return 'just now';
+        if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
+        if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
+        return `${Math.floor(seconds / 86400)}d ago`;
+    }
+
+    // ========================================================================
+    // CANVAS SETUP - 180° RADAR (semi-circle)
     // ========================================================================
     setupCanvas() {
         const container = this.canvas.parentElement;
@@ -122,6 +181,7 @@ class DroneDefenseSystem {
         this.canvas.style.width = rect.width + 'px';
         this.canvas.style.height = rect.height + 'px';
 
+        // Semi-circle layout (180°)
         this.centerX = rect.width / 2;
         this.centerY = rect.height;
         this.radius = Math.min(rect.width / 2, rect.height) - 20;
@@ -166,7 +226,7 @@ class DroneDefenseSystem {
         const x = e.clientX - rect.left - this.centerX;
         const y = this.centerY - (e.clientY - rect.top);
 
-        // Calculate angle (0-180 degrees, where 0 is left, 180 is right)
+        // Calculate angle (0-180 degrees for semi-circle)
         let angle = Math.atan2(y, x) * (180 / Math.PI);
         if (angle < 0) angle = 0;
         if (angle > 180) angle = 180;
@@ -591,7 +651,7 @@ class DroneDefenseSystem {
     }
 
     // ========================================================================
-    // OBJECT DETAILS POPUP
+    // OBJECT DETAILS POPUP - WITH ENEMY MARKING
     // ========================================================================
     showObjectDetails(obj) {
         let threatClass = 'low';
@@ -599,12 +659,14 @@ class DroneDefenseSystem {
         else if (obj.distance < 60) threatClass = 'high';
         else if (obj.distance < 100) threatClass = 'medium';
 
+        const isEnemy = this.isMarkedEnemy(obj.angle, obj.distance);
+
         const modal = document.createElement('div');
         modal.className = 'object-modal';
         modal.innerHTML = `
-            <div class="object-modal-content">
+            <div class="object-modal-content ${isEnemy ? 'enemy-modal' : ''}">
                 <div class="object-modal-header threat-${threatClass}">
-                    <h3>Detected Object</h3>
+                    <h3>${isEnemy ? 'ENEMY TARGET' : 'Detected Object'}</h3>
                     <button class="modal-close">&times;</button>
                 </div>
                 <div class="object-modal-body">
@@ -624,15 +686,40 @@ class DroneDefenseSystem {
                         <span class="label">Threat Level:</span>
                         <span class="value threat-badge ${threatClass}">${threatClass.toUpperCase()}</span>
                     </div>
+                    <div class="object-detail">
+                        <span class="label">Classification:</span>
+                        <span class="value ${isEnemy ? 'enemy-tag' : 'friendly-tag'}">${isEnemy ? 'ENEMY' : 'UNKNOWN'}</span>
+                    </div>
                 </div>
                 <div class="object-modal-actions">
-                    <button class="btn btn-secondary" onclick="droneDefense.trackObject(${obj.angle})">Track</button>
-                    <button class="btn btn-primary" onclick="droneDefense.pointToAngle(${obj.angle})">Point To</button>
+                    <button class="btn btn-secondary" id="btnTrack">Track</button>
+                    <button class="btn btn-primary" id="btnPoint">Point To</button>
+                    <button class="btn ${isEnemy ? 'btn-success' : 'btn-danger'}" id="btnMark">
+                        ${isEnemy ? 'Unmark Enemy' : 'Mark as ENEMY'}
+                    </button>
                 </div>
             </div>
         `;
 
         document.body.appendChild(modal);
+
+        // Button handlers
+        modal.querySelector('#btnTrack').addEventListener('click', () => {
+            this.trackObject(obj.angle);
+            modal.remove();
+        });
+        modal.querySelector('#btnPoint').addEventListener('click', () => {
+            this.pointToAngle(obj.angle);
+            modal.remove();
+        });
+        modal.querySelector('#btnMark').addEventListener('click', () => {
+            if (isEnemy) {
+                this.unmarkEnemy(obj);
+            } else {
+                this.markAsEnemy(obj);
+            }
+            modal.remove();
+        });
 
         // Close handlers
         modal.querySelector('.modal-close').addEventListener('click', () => modal.remove());
@@ -915,11 +1002,11 @@ class DroneDefenseSystem {
             if (this.state.manualMode) {
                 if (e.key === 'ArrowLeft') {
                     e.preventDefault();
-                    this.adjustServo(-5);
+                    this.adjustServo(-20);
                 }
                 if (e.key === 'ArrowRight') {
                     e.preventDefault();
-                    this.adjustServo(5);
+                    this.adjustServo(20);
                 }
                 // Number keys for quick angles
                 if (e.key >= '0' && e.key <= '9') {
@@ -972,8 +1059,8 @@ class DroneDefenseSystem {
         document.getElementById('btnServo135')?.addEventListener('click', () => this.setServoAngle(135));
         document.getElementById('btnServo180')?.addEventListener('click', () => this.setServoAngle(180));
 
-        document.getElementById('btnServoLeft')?.addEventListener('click', () => this.adjustServo(-5));
-        document.getElementById('btnServoRight')?.addEventListener('click', () => this.adjustServo(5));
+        document.getElementById('btnServoLeft')?.addEventListener('click', () => this.adjustServo(-20));
+        document.getElementById('btnServoRight')?.addEventListener('click', () => this.adjustServo(20));
         document.getElementById('btnServoScan')?.addEventListener('click', () => this.singleScan());
     }
 
@@ -991,7 +1078,7 @@ class DroneDefenseSystem {
     }
 
     async setServoAngle(angle) {
-        angle = Math.max(0, Math.min(180, angle));
+        angle = Math.max(0, Math.min(this.state.maxAngle, angle));
         this.state.manualAngle = angle;
 
         const slider = document.getElementById('servoSlider');
@@ -1009,6 +1096,40 @@ class DroneDefenseSystem {
     adjustServo(delta) {
         const newAngle = this.state.manualAngle + delta;
         this.setServoAngle(newAngle);
+    }
+
+    // ========================================================================
+    // RADAR SPEED CONTROL
+    // ========================================================================
+    setupSpeedControl() {
+        const slider = document.getElementById('speedSlider');
+        const valueDisplay = document.getElementById('speedValue');
+        const applyBtn = document.getElementById('btnApplySpeed');
+
+        slider?.addEventListener('input', (e) => {
+            const speed = parseInt(e.target.value);
+            if (valueDisplay) valueDisplay.textContent = `${speed}ms`;
+        });
+
+        applyBtn?.addEventListener('click', () => {
+            const speed = parseInt(slider?.value || 50);
+            this.setRadarSpeed(speed);
+        });
+    }
+
+    async setRadarSpeed(speed) {
+        speed = Math.max(10, Math.min(500, speed));
+        try {
+            await fetch(`http://${this.config.espIP}/config`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: `speed=${speed}`
+            });
+            this.addLog('info', `Radar speed set to ${speed}ms`);
+            this.playSound('beep');
+        } catch (error) {
+            this.addLog('alert', 'Failed to set speed');
+        }
     }
 
     async singleScan() {
@@ -1156,12 +1277,14 @@ class DroneDefenseSystem {
         ctx.strokeStyle = 'rgba(0, 255, 136, 0.15)';
         ctx.lineWidth = 1;
 
+        // Draw semi-circle grid rings
         for (let i = 1; i <= 4; i++) {
             ctx.beginPath();
             ctx.arc(this.centerX, this.centerY, (this.radius / 4) * i, Math.PI, 0, false);
             ctx.stroke();
         }
 
+        // Draw angle lines every 30° for 180°
         for (let angle = 0; angle <= 180; angle += 30) {
             const rad = (angle * Math.PI) / 180;
             ctx.beginPath();
@@ -1173,6 +1296,7 @@ class DroneDefenseSystem {
             ctx.stroke();
         }
 
+        // Draw base line
         ctx.strokeStyle = 'rgba(0, 255, 136, 0.4)';
         ctx.lineWidth = 2;
         ctx.beginPath();
@@ -1185,10 +1309,11 @@ class DroneDefenseSystem {
         const ctx = this.ctx;
         const rad = (this.state.currentAngle * Math.PI) / 180;
 
+        const endX = this.centerX + Math.cos(Math.PI - rad) * this.radius;
+        const endY = this.centerY - Math.sin(Math.PI - rad) * this.radius;
+
         const gradient = ctx.createLinearGradient(
-            this.centerX, this.centerY,
-            this.centerX + Math.cos(Math.PI - rad) * this.radius,
-            this.centerY - Math.sin(Math.PI - rad) * this.radius
+            this.centerX, this.centerY, endX, endY
         );
         gradient.addColorStop(0, 'rgba(0, 255, 136, 0.8)');
         gradient.addColorStop(1, 'rgba(0, 255, 136, 0.1)');
@@ -1198,21 +1323,15 @@ class DroneDefenseSystem {
         ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(this.centerX, this.centerY);
-        ctx.lineTo(
-            this.centerX + Math.cos(Math.PI - rad) * this.radius,
-            this.centerY - Math.sin(Math.PI - rad) * this.radius
-        );
+        ctx.lineTo(endX, endY);
         ctx.stroke();
 
+        // Sweep line tip glow
         ctx.fillStyle = '#00ff88';
         ctx.shadowColor = '#00ff88';
         ctx.shadowBlur = 20;
         ctx.beginPath();
-        ctx.arc(
-            this.centerX + Math.cos(Math.PI - rad) * this.radius,
-            this.centerY - Math.sin(Math.PI - rad) * this.radius,
-            5, 0, Math.PI * 2
-        );
+        ctx.arc(endX, endY, 5, 0, Math.PI * 2);
         ctx.fill();
         ctx.shadowBlur = 0;
     }
@@ -1258,7 +1377,7 @@ class DroneDefenseSystem {
             if (angle > 180) angle -= 180;
 
             const rad = (angle * Math.PI) / 180;
-            const alpha = (1 - i / trailLength) * 0.3;
+            const alpha = (1 - i / trailLength) * 0.4;
 
             const distance = this.state.radarData[angle] || this.config.maxDistance;
             if (distance < this.config.maxDistance) {
@@ -1285,8 +1404,13 @@ class DroneDefenseSystem {
             const x = this.centerX + Math.cos(Math.PI - rad) * r;
             const y = this.centerY - Math.sin(Math.PI - rad) * r;
 
+            // Check if marked as enemy
+            const isEnemy = this.isMarkedEnemy(obj.angle, obj.distance);
+
             let color;
-            if (obj.distance < 30) {
+            if (isEnemy) {
+                color = '#ff0000';  // Red for enemy
+            } else if (obj.distance < 30) {
                 color = '#ff4444';
             } else if (obj.distance < 60) {
                 color = '#ffaa00';
@@ -1299,16 +1423,24 @@ class DroneDefenseSystem {
             // Check if this is hovered
             const isHovered = this.mouse.selectedObject === obj;
 
-            ctx.fillStyle = color.replace(')', ', 0.3)').replace('rgb', 'rgba').replace('#', 'rgba(');
-            if (color.startsWith('#')) {
-                const r = parseInt(color.slice(1, 3), 16);
-                const g = parseInt(color.slice(3, 5), 16);
-                const b = parseInt(color.slice(5, 7), 16);
-                ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.3)`;
-            }
+            // Draw outer pulse ring
+            const rgb = this.hexToRgb(color);
+            ctx.fillStyle = `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.3)`;
             ctx.beginPath();
             ctx.arc(x, y, (isHovered ? 25 : 20) * pulseScale, 0, Math.PI * 2);
             ctx.fill();
+
+            // Draw enemy crosshair
+            if (isEnemy) {
+                ctx.strokeStyle = '#ff0000';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(x - 15, y);
+                ctx.lineTo(x + 15, y);
+                ctx.moveTo(x, y - 15);
+                ctx.lineTo(x, y + 15);
+                ctx.stroke();
+            }
 
             ctx.fillStyle = color;
             ctx.shadowColor = color;
@@ -1318,12 +1450,56 @@ class DroneDefenseSystem {
             ctx.fill();
             ctx.shadowBlur = 0;
 
+            // Labels
             ctx.fillStyle = '#fff';
             ctx.font = `${isHovered ? '14px' : '12px'} JetBrains Mono, monospace`;
             ctx.textAlign = 'center';
-            ctx.fillText(`${obj.distance}cm`, x, y - 25);
-            ctx.fillText(`${obj.angle}°`, x, y - 12);
+            ctx.fillText(`${obj.distance}cm`, x, y - 28);
+            ctx.fillText(`${obj.angle}°`, x, y - 14);
+            if (isEnemy) {
+                ctx.fillStyle = '#ff0000';
+                ctx.fillText('ENEMY', x, y + 22);
+            }
         });
+    }
+
+    hexToRgb(hex) {
+        const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+        return result ? {
+            r: parseInt(result[1], 16),
+            g: parseInt(result[2], 16),
+            b: parseInt(result[3], 16)
+        } : { r: 255, g: 255, b: 255 };
+    }
+
+    isMarkedEnemy(angle, distance) {
+        return this.state.markedEnemies.some(e =>
+            Math.abs(e.angle - angle) < 15 && Math.abs(e.distance - distance) < 30
+        );
+    }
+
+    markAsEnemy(obj) {
+        const enemy = { angle: obj.angle, distance: obj.distance, time: Date.now() };
+        this.state.markedEnemies.push(enemy);
+        localStorage.setItem('markedEnemies', JSON.stringify(this.state.markedEnemies));
+        this.addLog('alert', `Marked ENEMY at ${obj.angle}° ${obj.distance}cm`);
+        this.playSound('alert');
+        this.updateEnemyList();
+    }
+
+    unmarkEnemy(obj) {
+        this.state.markedEnemies = this.state.markedEnemies.filter(e =>
+            !(Math.abs(e.angle - obj.angle) < 15 && Math.abs(e.distance - obj.distance) < 30)
+        );
+        localStorage.setItem('markedEnemies', JSON.stringify(this.state.markedEnemies));
+        this.addLog('info', `Unmarked enemy at ${obj.angle}°`);
+        this.updateEnemyList();
+    }
+
+    clearAllEnemies() {
+        this.state.markedEnemies = [];
+        localStorage.setItem('markedEnemies', '[]');
+        this.addLog('info', 'Cleared all enemy markers');
     }
 
     drawLabels() {
@@ -1333,12 +1509,14 @@ class DroneDefenseSystem {
         ctx.font = '11px JetBrains Mono, monospace';
         ctx.textAlign = 'center';
 
+        // Distance labels
         for (let i = 1; i <= 4; i++) {
             const r = (this.radius / 4) * i;
             const distance = Math.round((this.config.maxDistance / 4) * i);
             ctx.fillText(`${distance}cm`, this.centerX, this.centerY - r - 5);
         }
 
+        // Angle labels for 180°
         ctx.fillStyle = 'rgba(0, 255, 136, 0.8)';
         for (let angle = 0; angle <= 180; angle += 30) {
             const rad = (angle * Math.PI) / 180;

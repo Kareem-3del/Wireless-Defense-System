@@ -726,6 +726,89 @@ body {
 }
 
 /* ============================================================================
+   RADAR SPEED CONTROL
+   ============================================================================ */
+.speed-control {
+    margin-top: 1.5rem;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.speed-control-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.75rem 1rem;
+    background: var(--bg-tertiary);
+    border-bottom: 1px solid var(--border-color);
+}
+
+.speed-control-header h3 {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--accent-yellow);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+.speed-control-header span {
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--accent-green);
+}
+
+.speed-control-body {
+    padding: 1rem;
+}
+
+.speed-slider {
+    width: 100%;
+    height: 8px;
+    -webkit-appearance: none;
+    appearance: none;
+    background: var(--bg-tertiary);
+    border-radius: 4px;
+    outline: none;
+    margin-bottom: 0.5rem;
+}
+
+.speed-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 20px;
+    height: 20px;
+    background: var(--accent-yellow);
+    border-radius: 50%;
+    cursor: pointer;
+    box-shadow: 0 0 10px var(--accent-yellow);
+    transition: transform 0.2s ease;
+}
+
+.speed-slider::-webkit-slider-thumb:hover {
+    transform: scale(1.2);
+}
+
+.speed-slider::-moz-range-thumb {
+    width: 20px;
+    height: 20px;
+    background: var(--accent-yellow);
+    border-radius: 50%;
+    cursor: pointer;
+    border: none;
+    box-shadow: 0 0 10px var(--accent-yellow);
+}
+
+.speed-labels {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.7rem;
+    color: var(--text-muted);
+    margin-bottom: 0.75rem;
+}
+
+/* ============================================================================
    SERVO MANUAL CONTROL
    ============================================================================ */
 .servo-control {
@@ -1154,10 +1237,106 @@ body {
     padding: 1rem 1.25rem;
     background: var(--bg-secondary);
     border-top: 1px solid var(--border-color);
+    flex-wrap: wrap;
 }
 
 .object-modal-actions .btn {
     flex: 1;
+    min-width: 80px;
+}
+
+/* Enemy styling */
+.enemy-modal {
+    border: 2px solid #ff0000;
+    box-shadow: 0 0 30px rgba(255, 0, 0, 0.4);
+}
+
+.enemy-tag {
+    background: rgba(255, 0, 0, 0.2);
+    color: #ff0000;
+    padding: 0.25rem 0.75rem;
+    border-radius: 4px;
+    font-weight: 700;
+    animation: enemyPulse 1s ease infinite;
+}
+
+.friendly-tag {
+    background: rgba(100, 100, 100, 0.2);
+    color: #888;
+    padding: 0.25rem 0.75rem;
+    border-radius: 4px;
+}
+
+@keyframes enemyPulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.6; }
+}
+
+.btn-success {
+    background: var(--accent-green);
+    color: var(--bg-primary);
+}
+
+.btn-success:hover {
+    background: #00cc6a;
+}
+
+/* Enemy Panel */
+.enemy-panel {
+    border: 1px solid rgba(255, 0, 0, 0.3);
+}
+
+.enemy-panel .panel-header {
+    background: rgba(255, 0, 0, 0.1);
+}
+
+.enemy-panel .panel-title {
+    color: #ff4444;
+}
+
+.enemy-list {
+    max-height: 200px;
+    overflow-y: auto;
+}
+
+.enemy-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.5rem;
+    margin-bottom: 0.5rem;
+    background: rgba(255, 0, 0, 0.1);
+    border: 1px solid rgba(255, 0, 0, 0.3);
+    border-radius: 4px;
+}
+
+.enemy-item-info {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.enemy-item-coords {
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: #ff4444;
+}
+
+.enemy-item-time {
+    font-size: 0.7rem;
+    color: var(--text-muted);
+}
+
+.enemy-item-actions {
+    display: flex;
+    gap: 0.5rem;
+}
+
+.no-enemies {
+    text-align: center;
+    padding: 1rem;
+    color: var(--text-muted);
+    font-size: 0.8rem;
 }
 
 /* ============================================================================
