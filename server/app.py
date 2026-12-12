@@ -26,12 +26,9 @@ import aiohttp
 from aiohttp import web, ClientSession, ClientTimeout
 import aiohttp_cors
 
-# Firebase support (optional)
-try:
-    from firebase_manager import firebase_manager, FIREBASE_AVAILABLE
-except ImportError:
-    FIREBASE_AVAILABLE = False
-    firebase_manager = None
+# Firebase support (disabled)
+FIREBASE_AVAILABLE = False
+firebase_manager = None
 
 # Configure logging
 logging.basicConfig(
@@ -48,7 +45,7 @@ logger = logging.getLogger(__name__)
 class Config:
     """Server configuration"""
     HOST = '0.0.0.0'
-    PORT = 5000
+    PORT = 8000
     ESP_IP = '192.168.4.1'  # ESP8266 AP IP
     ESP_PORT = 80
     STATIC_PATH = Path(__file__).parent / 'static'
@@ -669,7 +666,7 @@ def main():
     print(f"  Connect to ESP8266 AP: 'DroneDefense_AP' (password: defense123)")
     print(f"  Then open the dashboard in your browser\n")
 
-    app = asyncio.get_event_loop().run_until_complete(init_app())
+    app = asyncio.new_event_loop().run_until_complete(init_app())
     web.run_app(app, host=Config.HOST, port=Config.PORT, print=None)
 
 
